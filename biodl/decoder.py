@@ -110,7 +110,7 @@ class _NestWorker:
         host, port = self._listener.address
         env = os.environ.copy()
         env["BIODL_WORKER_ADDR"] = f"{host}:{port}"
-        env["BIODL_WORKER_AUTHKEY"] = authkey.decode("latin1")
+        env["BIODL_WORKER_AUTHKEY"] = authkey.hex()  # hex -> no NULL bytes in env
         # make biodl importable in the child (for `-m` and its own imports)
         pp = os.pathsep.join(p for p in sys.path if p)
         env["PYTHONPATH"] = pp + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
@@ -169,6 +169,7 @@ class NeuromorphicClassifier:
         self.rate_active = float(rate_active)
         self._rate_scale: float | None = None
         self._fitted = False
+        self.last_rates = (0.0, 0.0)  # raw PYR firing rates (Hz): (rest_A, fist_B)
 
     # -- encoding (pure numpy, client-side) ---------------------------------
     def _encode(self, x) -> list[int]:
@@ -246,6 +247,7 @@ class NeuromorphicClassifier:
         out = []
         for x in X:
             a, b = worker.request("predict", self._drive(x), self.t_infer)
+            self.last_rates = (float(a), float(b))
             tot = a + b
             out.append([0.5, 0.5] if tot == 0 else [a / tot, b / tot])
         return np.asarray(out)

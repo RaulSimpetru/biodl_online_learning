@@ -55,7 +55,13 @@ def main():
     clf = NeuromorphicClassifier(n_features=N_CH, n_pyr=4, epochs=6, active_frac=0.5, encode="rate")
     print("training neuromorphic decoder on rest vs fist ...")
     clf.fit(Xtr, ytr)
-    pred = clf.predict(Xte)
+    # each test window's PYR discharge rates (col A = rest, col B = fist)
+    rates = []
+    for x in Xte:
+        clf.predict_proba(x.reshape(1, -1))
+        rates.append(clf.last_rates)
+    rates = np.asarray(rates)  # (n_test, 2): [rate_A, rate_B] in Hz
+    pred = (rates[:, 1] > rates[:, 0]).astype(int)
     acc = float(np.mean(pred == yte))
     print(f"test accuracy: {acc:.0%}  ({np.sum(pred == yte)}/{len(yte)})")
 
@@ -74,15 +80,16 @@ def main():
     ax_emg.set_title("Synthetic EMG: rest vs fist channel activation")
     ax_emg.legend(fontsize=9)
 
-    proba = clf.predict_proba(Xte)
     order = np.argsort(yte)
-    ax_res.bar(np.arange(len(yte)), proba[order, 1],
-               color=["#C0392B" if yte[order][i] == 1 else "#2874A6" for i in range(len(yte))])
-    ax_res.axhline(0.5, color="grey", ls="--", lw=1)
-    ax_res.set_ylim(0, 1)
-    ax_res.set_xlabel("test window (sorted by true class)")
-    ax_res.set_ylabel("P(fist)  =  column-B firing share")
-    ax_res.set_title(f"Decoder output — test accuracy {acc:.0%}")
+    idx = np.arange(len(yte))
+    ax_res.bar(idx - 0.2, rates[order, 0], 0.4, color="#2874A6", label="col A (rest) PYR")
+    ax_res.bar(idx + 0.2, rates[order, 1], 0.4, color="#C0392B", label="col B (fist) PYR")
+    nrest = int((yte == 0).sum())
+    ax_res.axvline(nrest - 0.5, color="grey", ls="--", lw=1)
+    ax_res.set_xlabel("test window (sorted: rest | fist)")
+    ax_res.set_ylabel("PYR discharge rate (Hz)")
+    ax_res.set_title(f"PYR rates per column — test accuracy {acc:.0%}")
+    ax_res.legend(fontsize=9)
 
     fig.tight_layout()
     os.makedirs(FIG_DIR, exist_ok=True)
