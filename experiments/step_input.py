@@ -26,7 +26,7 @@ nest.set_verbosity("M_ERROR")
 
 T_SIM = 10_000.0  # ms
 DT = 5.0  # ms, rate-profile resolution
-N_TRIALS = 100  # independent Poisson realizations to show
+N_TRIALS = 1  # independent Poisson realizations to show
 STEP_TIME = 5000.0  # ms, when the rate jumps
 RATE_LOW = 5.0  # Hz before the step (x)
 RATE_HIGH = 50.0  # Hz after the step (y)
