@@ -81,18 +81,27 @@ def main():
     # switches (D>=2). NOT a clean zero -- faithful to the original.
     dev = binned(teacher.detector_spike_times(), 1)
 
-    fig, (ax_d, ax_r) = plt.subplots(2, 1, figsize=(11, 6.0), sharex=True,
-                                     gridspec_kw={"height_ratios": [1, 1.5]})
+    fig = plt.figure(figsize=(11, 6.7))
+    gs = fig.add_gridspec(3, 1, height_ratios=[0.32, 1, 1.5], hspace=0.13)
+    ax_s = fig.add_subplot(gs[0])
+    ax_d = fig.add_subplot(gs[1], sharex=ax_s)
+    ax_r = fig.add_subplot(gs[2], sharex=ax_s)
+    # condition strip: the A / B / none blocks (like the original Fig 2 rates)
+    for label, a, b in windows:
+        ax_s.axvspan(a, b, color=COND_COLOR[label], alpha=0.62, lw=0)
+        ax_s.text((a + b) / 2, 0.5, label, ha="center", va="center", fontsize=11,
+                  fontweight="bold", color="white", transform=ax_s.get_xaxis_transform())
+    ax_s.set_yticks([])
+    ax_s.tick_params(labelbottom=False)
+    ax_s.set_ylabel("input", rotation=0, ha="right", va="center", fontsize=9)
     for label, a, b in windows:
         for ax in (ax_d, ax_r):
-            ax.axvspan(a, b, color=COND_COLOR[label], alpha=0.10, lw=0)
-        ax_d.text((a + b) / 2, 1.04, label, transform=ax_d.get_xaxis_transform(),
-                  ha="center", va="bottom", fontsize=9.5, fontweight="bold",
-                  color=COND_COLOR[label])
+            ax.axvspan(a, b, color=COND_COLOR[label], alpha=0.08, lw=0)
+    ax_d.tick_params(labelbottom=False)
 
     ax_d.fill_between(ctr, dev, color="#7D3C98", alpha=0.85)
     ax_d.set_ylabel("Emma's teacher\ndeviation D (spikes/s)")
-    ax_d.set_title("2-column Fig 2 rates + Emma's deviation teacher — graded surprise: D=1 baseline on input, D>=2 spikes at switches")
+    ax_s.set_title("2-column Fig 2 rates + Emma's deviation teacher — graded surprise (D=1 baseline on input, D>=2 spikes at switches)")
 
     ax_r.plot(ctr, rate_a, color="#6C3483", lw=2.2, label="col A (rest) PYR")
     ax_r.plot(ctr, rate_b, color="#1F8A4C", lw=2.2, label="col B (fist) PYR")
