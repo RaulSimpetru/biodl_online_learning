@@ -44,15 +44,18 @@ def main():
         net.present(PAT["B"], "B", 400.0)
 
     # attach Emma's deviation teacher to the shared input
-    teacher = DeviationTeacher(net.parrots, w_exc=W_EXC)
+    teacher = DeviationTeacher(net.parrots, w_exc=W_EXC, w_pool=500.0)
 
     # present the A/B/none sequence -- inference (frozen, no teaching)
     net.set_teacher(None)
     net.set_attention(False)
     net._set_input_plasticity(False)
+    net.set_pattern(PAT["A"]); nest.Simulate(300.0)      # warm up teacher traces
+    net.set_pattern(PAT["B"]); nest.Simulate(300.0)
     for col in net.COLUMNS:
         net.sr[col].set({"n_events": 0})
     teacher.sr_detectors.set({"n_events": 0})
+    teacher.sr_pool.set({"n_events": 0})
 
     t_start = float(nest.GetKernelStatus("biological_time"))
     windows = []
@@ -73,7 +76,8 @@ def main():
 
     rate_a = binned(net.sr["A"].get("events")["times"], len(net.pyr["A"]))
     rate_b = binned(net.sr["B"].get("events")["times"], len(net.pyr["B"]))
-    dev = binned(teacher.detector_spike_times(), 1)  # total detector spikes/s
+    dev = binned(teacher.pool_spike_times(), 1)      # POOL = coincidence detector (real switches)
+    dev = np.convolve(dev, np.ones(3) / 3, mode="same")  # smooth the sparse pool
 
     fig, (ax_d, ax_r) = plt.subplots(2, 1, figsize=(11, 6.0), sharex=True,
                                      gridspec_kw={"height_ratios": [1, 1.5]})
@@ -85,8 +89,8 @@ def main():
                   color=COND_COLOR[label])
 
     ax_d.fill_between(ctr, dev, color="#7D3C98", alpha=0.85)
-    ax_d.set_ylabel("Emma's teacher\ndeviation (spikes/s)")
-    ax_d.set_title("2-column Fig 2 rates + Emma's deviation teacher — surprise high on input (peaks at onsets), silent for none")
+    ax_d.set_ylabel("Emma's teacher\npool D (spikes/s)")
+    ax_d.set_title("2-column Fig 2 rates + Emma's deviation teacher (pool) — surprise fires at every A/B/none switch")
 
     ax_r.plot(ctr, rate_a, color="#6C3483", lw=2.2, label="col A (rest) PYR")
     ax_r.plot(ctr, rate_b, color="#1F8A4C", lw=2.2, label="col B (fist) PYR")
