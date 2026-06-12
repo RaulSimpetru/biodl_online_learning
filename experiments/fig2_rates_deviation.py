@@ -43,8 +43,10 @@ def main():
         net.present(PAT["A"], "A", 400.0)
         net.present(PAT["B"], "B", 400.0)
 
-    # attach Emma's deviation teacher to the shared input
-    teacher = DeviationTeacher(net.parrots, w_exc=W_EXC)
+    # attach Emma's deviation teacher to the shared input. w_pool tuned so the
+    # coincidence pool only crosses threshold when many detectors fire together
+    # (i.e. at a real block switch) -> the clean "fires at switches" readout.
+    teacher = DeviationTeacher(net.parrots, w_exc=W_EXC, w_pool=500.0)
 
     # present the A/B/none sequence -- inference (frozen, no teaching)
     net.set_teacher(None)
@@ -76,46 +78,61 @@ def main():
 
     rate_a = binned(net.sr["A"].get("events")["times"], len(net.pyr["A"]))
     rate_b = binned(net.sr["B"].get("events")["times"], len(net.pyr["B"]))
-    # graded surprise = the whole detector bank (mean-over-inputs deviation, as in
-    # Emma): a baseline whenever the input is active (D=1 regime), spiking at the
-    # switches (D>=2). NOT a clean zero -- faithful to the original.
-    dev = binned(teacher.detector_spike_times(), 1)
+    # two readouts of the SAME teacher on the SAME input:
+    #  - graded   = whole detector bank (mean-over-inputs deviation, as in Emma):
+    #    a baseline whenever input is active (D=1), spiking at switches (D>=2).
+    #  - switches = the coincidence pool: fires only when many detectors agree,
+    #    i.e. at the real block transitions. Cleaner, but more selective than D.
+    dev_graded = binned(teacher.detector_spike_times(), 1)
+    dev_switch = binned(teacher.pool_spike_times(), 1)
 
-    fig = plt.figure(figsize=(11, 6.7))
-    gs = fig.add_gridspec(3, 1, height_ratios=[0.32, 1, 1.5], hspace=0.13)
-    ax_s = fig.add_subplot(gs[0])
-    ax_d = fig.add_subplot(gs[1], sharex=ax_s)
-    ax_r = fig.add_subplot(gs[2], sharex=ax_s)
-    # condition strip: the A / B / none blocks (like the original Fig 2 rates)
-    for label, a, b in windows:
-        ax_s.axvspan(a, b, color=COND_COLOR[label], alpha=0.62, lw=0)
-        ax_s.text((a + b) / 2, 0.5, label, ha="center", va="center", fontsize=11,
-                  fontweight="bold", color="white", transform=ax_s.get_xaxis_transform())
-    ax_s.set_yticks([])
-    ax_s.tick_params(labelbottom=False)
-    ax_s.set_ylabel("input", rotation=0, ha="right", va="center", fontsize=9)
-    for label, a, b in windows:
-        for ax in (ax_d, ax_r):
-            ax.axvspan(a, b, color=COND_COLOR[label], alpha=0.08, lw=0)
-    ax_d.tick_params(labelbottom=False)
+    def render(dev, color, dev_label, title, fname):
+        fig = plt.figure(figsize=(11, 6.7))
+        gs = fig.add_gridspec(3, 1, height_ratios=[0.32, 1, 1.5], hspace=0.13)
+        ax_s = fig.add_subplot(gs[0])
+        ax_d = fig.add_subplot(gs[1], sharex=ax_s)
+        ax_r = fig.add_subplot(gs[2], sharex=ax_s)
+        # condition strip: the A / B / none blocks (like the original Fig 2 rates)
+        for label, a, b in windows:
+            ax_s.axvspan(a, b, color=COND_COLOR[label], alpha=0.62, lw=0)
+            ax_s.text((a + b) / 2, 0.5, label, ha="center", va="center", fontsize=11,
+                      fontweight="bold", color="white", transform=ax_s.get_xaxis_transform())
+        ax_s.set_yticks([])
+        ax_s.tick_params(labelbottom=False)
+        ax_s.set_ylabel("input", rotation=0, ha="right", va="center", fontsize=9)
+        for label, a, b in windows:
+            for ax in (ax_d, ax_r):
+                ax.axvspan(a, b, color=COND_COLOR[label], alpha=0.08, lw=0)
+        ax_d.tick_params(labelbottom=False)
 
-    ax_d.fill_between(ctr, dev, color="#7D3C98", alpha=0.85)
-    ax_d.set_ylabel("Emma's teacher\ndeviation D (spikes/s)")
-    ax_s.set_title("2-column Fig 2 rates + Emma's deviation teacher — graded surprise (D=1 baseline on input, D>=2 spikes at switches)")
+        ax_d.fill_between(ctr, dev, color=color, alpha=0.85)
+        ax_d.set_ylabel(dev_label)
+        ax_s.set_title(title)
 
-    ax_r.plot(ctr, rate_a, color="#6C3483", lw=2.2, label="col A (rest) PYR")
-    ax_r.plot(ctr, rate_b, color="#1F8A4C", lw=2.2, label="col B (fist) PYR")
-    ax_r.set_ylabel("PYR discharge\nrate (Hz)")
-    ax_r.set_xlabel("time (s)")
-    ax_r.set_xlim(0, t_end / 1e3)
-    ax_r.legend(loc="upper right", fontsize=9)
+        ax_r.plot(ctr, rate_a, color="#6C3483", lw=2.2, label="col A (rest) PYR")
+        ax_r.plot(ctr, rate_b, color="#1F8A4C", lw=2.2, label="col B (fist) PYR")
+        ax_r.set_ylabel("PYR discharge\nrate (Hz)")
+        ax_r.set_xlabel("time (s)")
+        ax_r.set_xlim(0, t_end / 1e3)
+        ax_r.legend(loc="upper right", fontsize=9)
 
-    fig.tight_layout()
-    os.makedirs(FIG_DIR, exist_ok=True)
-    out = os.path.join(FIG_DIR, "fig2_rates_deviation.png")
-    fig.savefig(out, dpi=130, bbox_inches="tight")
-    print(f"deviation peak/baseline: {dev.max():.0f} / {np.median(dev):.0f} spikes/s")
-    print("saved", out)
+        fig.tight_layout()
+        os.makedirs(FIG_DIR, exist_ok=True)
+        out = os.path.join(FIG_DIR, fname)
+        fig.savefig(out, dpi=130, bbox_inches="tight")
+        plt.close(fig)
+        print(f"{fname}: peak {dev.max():.0f} / median {np.median(dev):.0f} spikes/s")
+
+    render(dev_graded, "#7D3C98",
+           "Emma's teacher\ndeviation D (spikes/s)",
+           "2-column Fig 2 rates + Emma's deviation teacher — graded surprise "
+           "(D=1 baseline on input, D>=2 spikes at switches)",
+           "fig2_rates_deviation.png")
+    render(dev_switch, "#B03A2E",
+           "Emma's teacher\nswitch pool (spikes/s)",
+           "2-column Fig 2 rates + Emma's deviation teacher — coincidence pool "
+           "(fires only at the A/B/none switches)",
+           "fig2_rates_deviation_switches.png")
 
 
 if __name__ == "__main__":
