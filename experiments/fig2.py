@@ -203,7 +203,7 @@ def panel_2d():
     fig = plt.figure(figsize=(12, 4.2))
     gs = fig.add_gridspec(1, 6, width_ratios=[0.28, 1, 1, 1, 1, 0.08], wspace=0.28)
     ax_in = fig.add_subplot(gs[0, 0])
-    ax_in.imshow(input_mat, aspect="auto", cmap="gray", vmin=0, vmax=1)
+    ax_in.imshow(input_mat, aspect="auto", cmap="gray_r", vmin=0, vmax=1)
     ax_in.set_title("Input", fontsize=10, pad=4)
     ax_in.set_xticks([0, 1], ["A", "B"], fontsize=8)
     ax_in.set_yticks([])
