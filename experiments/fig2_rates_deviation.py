@@ -44,7 +44,7 @@ def main():
         net.present(PAT["B"], "B", 400.0)
 
     # attach Emma's deviation teacher to the shared input
-    teacher = DeviationTeacher(net.parrots, w_exc=W_EXC, w_pool=500.0)
+    teacher = DeviationTeacher(net.parrots, w_exc=W_EXC)
 
     # present the A/B/none sequence -- inference (frozen, no teaching)
     net.set_teacher(None)
@@ -76,8 +76,10 @@ def main():
 
     rate_a = binned(net.sr["A"].get("events")["times"], len(net.pyr["A"]))
     rate_b = binned(net.sr["B"].get("events")["times"], len(net.pyr["B"]))
-    dev = binned(teacher.pool_spike_times(), 1)      # POOL = coincidence detector (real switches)
-    dev = np.convolve(dev, np.ones(3) / 3, mode="same")  # smooth the sparse pool
+    # graded surprise = the whole detector bank (mean-over-inputs deviation, as in
+    # Emma): a baseline whenever the input is active (D=1 regime), spiking at the
+    # switches (D>=2). NOT a clean zero -- faithful to the original.
+    dev = binned(teacher.detector_spike_times(), 1)
 
     fig, (ax_d, ax_r) = plt.subplots(2, 1, figsize=(11, 6.0), sharex=True,
                                      gridspec_kw={"height_ratios": [1, 1.5]})
@@ -89,8 +91,8 @@ def main():
                   color=COND_COLOR[label])
 
     ax_d.fill_between(ctr, dev, color="#7D3C98", alpha=0.85)
-    ax_d.set_ylabel("Emma's teacher\npool D (spikes/s)")
-    ax_d.set_title("2-column Fig 2 rates + Emma's deviation teacher (pool) — surprise fires at every A/B/none switch")
+    ax_d.set_ylabel("Emma's teacher\ndeviation D (spikes/s)")
+    ax_d.set_title("2-column Fig 2 rates + Emma's deviation teacher — graded surprise: D=1 baseline on input, D>=2 spikes at switches")
 
     ax_r.plot(ctr, rate_a, color="#6C3483", lw=2.2, label="col A (rest) PYR")
     ax_r.plot(ctr, rate_b, color="#1F8A4C", lw=2.2, label="col B (fist) PYR")
