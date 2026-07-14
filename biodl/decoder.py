@@ -273,7 +273,10 @@ class NeuromorphicClassifier:
     def __init__(self, n_features: int, n_pyr: int = 4, epochs: int = 5,
                  active_frac: float = 0.5, t_present: float = 300.0,
                  t_infer: float = 300.0, seed: int = 1,
-                 encode: str = "topk", rate_active: float = 50.0):
+                 encode: str = "topk", rate_active: float = 50.0,
+                 template_init: bool | None = None,
+                 median_reference: bool = True,
+                 plastic_ibias: float | None = None):
         self.n_features = int(n_features)
         self.n_pyr = int(n_pyr)
         self.epochs = int(epochs)
@@ -283,6 +286,18 @@ class NeuromorphicClassifier:
         self.seed = int(seed)
         self.encode = encode  # "topk" (binary) or "rate" (amplitude rate-coding)
         self.rate_active = float(rate_active)
+        self.median_reference = bool(median_reference)
+        # Input gain. When None it is rescaled from the mean input mass, which keeps the
+        # total drive roughly invariant to how many channels are active. That heuristic
+        # assumes the synthetic calibration point; if it moves the input gain far from the
+        # value the calcium windows were placed at, the proxy lands outside both windows
+        # and no learning happens. Set it explicitly to pin the operating point.
+        self.plastic_ibias = plastic_ibias
+        # How the input weights are set. True writes the class-mean pattern straight
+        # into them and NO plasticity runs; False randomises them and trains with the
+        # three-factor delta rule. These are independent of the encoding -- the default
+        # ties them together only to preserve the original behaviour.
+        self.template_init = (encode == "rate") if template_init is None else bool(template_init)
         self._rate_scale: float | None = None
         self._fitted = False
         self.last_rates = (0.0, 0.0)  # raw PYR firing rates (Hz): (rest_A, fist_B)
@@ -294,22 +309,31 @@ class NeuromorphicClassifier:
         return np.argsort(x)[-k:].tolist()
 
     def _fit_rate_scale(self, X: np.ndarray) -> float:
-        pos = np.clip(X - np.median(X, axis=1, keepdims=True), 0.0, None)
+        ref = np.median(X, axis=1, keepdims=True) if self.median_reference else 0.0
+        pos = np.clip(X - ref, 0.0, None)
         active = pos[pos > 0.0]
         if active.size == 0:
             return 1.0
         return max(float(np.percentile(active, _RATE_SCALE_PERCENTILE)), _EPS)
 
     def _encode_rates(self, x) -> np.ndarray:
-        """Median-referenced amplitude rate-coding.
+        """Amplitude rate-coding.
 
         After ``fit`` the scale is learned from training windows, so rates keep
         absolute amplitude information across windows instead of forcing every
         strongest channel to ``rate_active``. Before ``fit`` this falls back to
         per-window max scaling for interactive inspection/backward compatibility.
+
+        ``median_reference`` subtracts the per-window median across channels, which
+        removes the common mode. That suits patterns defined by *which* channels are
+        active, but it destroys tasks whose classes differ in overall amplitude: a
+        strong, uniform contraction has a high median, so referencing to it drives the
+        input to zero and the strongest gesture ends up exciting the network the least.
+        Leave it off for such data (see ``experiments/emg_rest_fist.py``).
         """
         x = np.asarray(x, dtype=float)
-        pos = np.clip(x - np.median(x), 0.0, None)
+        ref = np.median(x) if self.median_reference else 0.0
+        pos = np.clip(x - ref, 0.0, None)
         if self._rate_scale is None:
             mx = pos.max()
             return (pos / mx) * self.rate_active if mx > 0 else np.zeros_like(x)
@@ -338,19 +362,22 @@ class NeuromorphicClassifier:
             drives = {int(c): self._drive(X[y == c].mean(axis=0))
                       for c in (0, 1) if (y == c).any()}
 
-        masses = []
-        for drive in drives.values():
-            if "rates" in drive:
-                masses.append(float(np.sum(drive["rates"])) / max(self.rate_active, _EPS))
-            else:
-                masses.append(float(len(drive["active"])))
-        mean_mass = float(np.mean(masses)) if masses else 1.0
-        plastic_ibias = _BASE_PLASTIC_IBIAS * _REFERENCE_ACTIVE / max(mean_mass, 1.0)
+        if self.plastic_ibias is not None:
+            plastic_ibias = float(self.plastic_ibias)
+        else:
+            masses = []
+            for drive in drives.values():
+                if "rates" in drive:
+                    masses.append(float(np.sum(drive["rates"])) / max(self.rate_active, _EPS))
+                else:
+                    masses.append(float(len(drive["active"])))
+            mean_mass = float(np.mean(masses)) if masses else 1.0
+            plastic_ibias = _BASE_PLASTIC_IBIAS * _REFERENCE_ACTIVE / max(mean_mass, 1.0)
 
         cfg = {"n_input": self.n_features, "n_pyr": self.n_pyr, "seed": self.seed,
                "epochs": self.epochs, "t_present": self.t_present,
                "plastic_ibias": plastic_ibias,
-               "template_init": self.encode == "rate"}
+               "template_init": self.template_init}
         _get_worker().request("fit", cfg, drives)
         self._fitted = True
         return self

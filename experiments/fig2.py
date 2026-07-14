@@ -49,11 +49,16 @@ PANEL_2D_DEVICE_MISMATCH = 0.20
 PANEL_2D_N = 32
 PANEL_2D_N_PYR = 16
 EPOCHS = 10  # learning needs ~10 epochs x 800ms to converge (0% -> ~0.90)
-SEEDS = 2  # GUESS (paper averages several; downscaled for runtime)
+SEEDS = 5  # GUESS (paper averages several)
 T_PRESENT = 800.0
 T_TEST = 350.0
-N_TEST = 3  # test presentations per class per checkpoint
-CHECKPOINTS = (0, 5, 10)  # epochs at which to measure accuracy (keeps 2c cheap)
+# The original N_TEST=3 / SEEDS=2 / checkpoints {0,5,10} quantised accuracy to 1/6 over
+# two seeds, which was too noisy to read -- its apparent epoch-5-to-10 dip was sampling
+# noise. 10 presentations per class over 5 seeds quantises to 1/20 and averages 5x more.
+# (Each presentation is its own nest.Simulate() call and they slow down as the biological
+# clock advances, so this is the practical ceiling.)
+N_TEST = 10  # test presentations per class per checkpoint
+CHECKPOINTS = (0, 2, 4, 6, 8, 10)  # every other epoch
 RATE_SEQUENCE = (
     "A",
     "B",
